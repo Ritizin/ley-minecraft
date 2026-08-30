@@ -89,8 +89,12 @@ function setupSurvival(bot, state) {
       return;
     }
 
-    // saúde ok: revida
+    // saúde ok: revida e avisa
     bot.pvp.attack(nearestHostile);
+    if (Date.now() - lastWarn > 5000) {
+      bot.chat(`[Ley] opa, ${nearestHostile.name} vindo pra cima, vou revidar`);
+      lastWarn = Date.now();
+    }
   });
 
   // --- Nunca deixa a saúde chegar em zero sem tentar algo ---
@@ -107,7 +111,31 @@ function setupSurvival(bot, state) {
 
   bot.on('death', () => {
     state.paused = true;
-    bot.chat('[Ley] eu morri :( vou respawnar e esperar novo comando');
+    bot.chat('[Ley] eu morri :( já vou voltar');
+    // Alguns servidores esperam o cliente confirmar o respawn — sem isso o bot
+    // fica preso na tela de morte esperando alguém apertar "Respawn".
+    setTimeout(() => {
+      try { bot.respawn(); } catch (_) {}
+    }, 1000);
+  });
+
+  // Esse listener só vai disparar em respawns DEPOIS da morte, já que o
+  // primeiro 'spawn' do jogo acontece antes do setupSurvival ser chamado
+  // (veja index.js) — por isso não precisa de nenhuma flag extra aqui.
+  bot.on('spawn', () => {
+    state.paused = false;
+
+    if (state.followTarget) {
+      const target = bot.players[state.followTarget]?.entity;
+      if (target) {
+        state.currentTask = 'following';
+        const { goals } = require('mineflayer-pathfinder');
+        bot.pathfinder.setGoal(new goals.GoalFollow(target, 2), true);
+        bot.chat(`[Ley] voltei! continuando a te seguir, ${state.followTarget}`);
+        return;
+      }
+    }
+    bot.chat('[Ley] voltei! manda um comando ou eu vou ficar catando material sozinho');
   });
 }
 

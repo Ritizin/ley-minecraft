@@ -37,6 +37,7 @@ async function handleMessage(bot, state, config, username, message) {
   if (cmdLower === 'parar') {
     state.paused = true;
     state.currentTask = null;
+    state.followTarget = null;
     stopGuard(bot, state);
     try { bot.pathfinder.setGoal(null); } catch (_) {}
     try { bot.pvp.stop(); } catch (_) {}
@@ -53,12 +54,20 @@ async function handleMessage(bot, state, config, username, message) {
   // qualquer outro comando "acorda" o bot
   state.paused = false;
 
+  // comandos que tomam conta do movimento por conta própria — cancelam o
+  // "seguir" antigo pra não ficar puxando o bot pra dois lados ao mesmo tempo
+  const EXCLUSIVE_MOVEMENT = ['ir', 'vem', 'explorar', 'minerar', 'minerar-diamante', 'cavar', 'ponte', 'casa-grande', 'casa-base', 'guarda', 'defender'];
+  if (EXCLUSIVE_MOVEMENT.includes(cmdLower)) {
+    state.followTarget = null;
+  }
+
   switch (cmdLower) {
     // --- movimento básico ---
     case 'seguir': {
       const target = bot.players[username]?.entity;
       if (!target) return bot.chat('[Ley] não tô te vendo, chega perto de mim');
       state.currentTask = 'following';
+      state.followTarget = username;
       bot.pathfinder.setGoal(new goals.GoalFollow(target, 2), true);
       bot.chat(`[Ley] beleza ${username}, tô te seguindo`);
       break;

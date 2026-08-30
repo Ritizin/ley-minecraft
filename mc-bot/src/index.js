@@ -5,6 +5,7 @@ const toolPlugin = require('mineflayer-tool').plugin;
 
 const { resolveHost, getConfig } = require('./config');
 const { setupSurvival } = require('./tasks/survival');
+const { startAutopilot } = require('./tasks/autopilot');
 const { setupCommands } = require('./commands');
 
 const RECONNECT_DELAY_MS = 10000;
@@ -41,6 +42,7 @@ async function start() {
 
     setupSurvival(bot, state);
     setupCommands(bot, state, config);
+    startAutopilot(bot, state);
 
     state.paused = false;
     console.log('[Ley] bot conectado e pronto. Manda !ajuda no chat do jogo pra ver todos os comandos.');
