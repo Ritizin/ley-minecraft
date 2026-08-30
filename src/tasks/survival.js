@@ -32,16 +32,39 @@ function setupSurvival(bot, state) {
   // --- Auto-comer quando a fome/saúde cai ---
   // (setupSurvival já é chamado de dentro do 'spawn' no index.js, então o bot já
   // spawnou e bot.autoEat já existe aqui — não precisa esperar outro evento)
-  bot.autoEat.options = {
-    priority: 'foodPoints',
-    startAt: 16, // começa a comer antes de ficar crítico
-    bannedFood: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish'],
-  };
-  bot.autoEat.enable();
+  //
+  // A API do 'mineflayer-auto-eat' mudou entre versões: na 3.x é
+  // bot.autoEat.enable() + bot.autoEat.options + evento 'autoeat_started' no
+  // bot; na 5.x é bot.autoEat.enableAuto() + bot.autoEat.setOpts() + evento
+  // 'eatStart' no próprio bot.autoEat. Detectamos qual API existe em vez de
+  // presumir uma versão fixa.
+  const bannedFood = ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish'];
 
-  bot.on('autoeat_started', () => {
-    bot.chat('[Ley] tô com fome, vou comer rapidinho');
-  });
+  if (typeof bot.autoEat.enable === 'function') {
+    // API antiga (3.x)
+    bot.autoEat.options = {
+      priority: 'foodPoints',
+      startAt: 16, // começa a comer antes de ficar crítico
+      bannedFood,
+    };
+    bot.autoEat.enable();
+    bot.on('autoeat_started', () => {
+      bot.chat('[Ley] tô com fome, vou comer rapidinho');
+    });
+  } else if (typeof bot.autoEat.enableAuto === 'function') {
+    // API nova (5.x)
+    bot.autoEat.setOpts({
+      priority: 'foodPoints',
+      minHunger: 16, // equivalente ao antigo "startAt"
+      bannedFood,
+    });
+    bot.autoEat.enableAuto();
+    bot.autoEat.on('eatStart', () => {
+      bot.chat('[Ley] tô com fome, vou comer rapidinho');
+    });
+  } else {
+    bot.chat('[Ley] aviso: não reconheci a API do auto-eat instalado, comer automático pode não funcionar');
+  }
 
   // --- Combate automático contra mobs hostis próximos ---
   let lastWarn = 0;
@@ -73,7 +96,12 @@ function setupSurvival(bot, state) {
   // --- Nunca deixa a saúde chegar em zero sem tentar algo ---
   bot.on('health', () => {
     if (bot.health <= 6 && bot.food < 20) {
-      bot.autoEat.eat().catch(() => {});
+      try {
+        const result = bot.autoEat.eat();
+        if (result && typeof result.catch === 'function') result.catch(() => {});
+      } catch (_) {
+        // versão do plugin não suporta chamada manual assim, ignora
+      }
     }
   });
 
