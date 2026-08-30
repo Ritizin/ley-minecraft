@@ -8,6 +8,8 @@ const { craftItem, smelt } = require('./tasks/crafting');
 const { depositToChest, pickupNearby } = require('./tasks/storage');
 const { goToCoords, digTunnel, buildBridge, setHome, goHome, explore, guard, stopGuard } = require('./tasks/movement');
 const { giveItem, dropItem, equipItem, sleep } = require('./tasks/social');
+const { gatherItem } = require('./tasks/gathering');
+const { parseIntent } = require('./utils/nlp');
 
 function setupCommands(bot, state, config) {
   bot.on('chat', (username, message) => {
@@ -24,15 +26,38 @@ function isOwner(config, username) {
 }
 
 async function handleMessage(bot, state, config, username, message) {
-  if (!message.startsWith('!')) return;
   if (!isOwner(config, username)) {
-    bot.chat(`[Ley] foi mal ${username}, só meu dono pode me mandar`);
+    // só reage a mensagens que claramente pareciam comando (com "!" ou pelo
+    // reconhecimento de linguagem natural), pra não ficar respondendo toda
+    // conversa alheia no chat
+    if (message.startsWith('!') || parseIntent(message)) {
+      bot.chat(`[Ley] foi mal ${username}, só meu dono pode me mandar`);
+    }
     return;
   }
 
-  const [cmd, ...args] = message.slice(1).split(/\s+/);
-  const cmdLower = cmd.toLowerCase();
+  let cmdLower;
+  let args;
 
+  if (message.startsWith('!')) {
+    const [cmd, ...rest] = message.slice(1).split(/\s+/);
+    if (!cmd) return;
+    cmdLower = cmd.toLowerCase();
+    args = rest;
+  } else {
+    // sem "!": tenta entender por linguagem natural (com tolerância a erro de
+    // digitação e gíria — ver utils/nlp.js). Se não reconhecer nada com
+    // confiança, ignora a mensagem (é só conversa normal no chat do jogo).
+    const intent = parseIntent(message);
+    if (!intent) return;
+    cmdLower = intent.cmd;
+    args = intent.args;
+  }
+
+  await runCommand(bot, state, config, username, cmdLower, args);
+}
+
+async function runCommand(bot, state, config, username, cmdLower, args) {
   // comandos que sempre funcionam, mesmo pausado
   if (cmdLower === 'parar') {
     state.paused = true;
@@ -228,8 +253,21 @@ async function handleMessage(bot, state, config, username, message) {
       break;
     }
 
+    // --- coleta genérica de material (usado pelo reconhecimento de
+    // linguagem natural: "traz madeira", "pega umas pedras" etc., e também
+    // disponível como comando explícito) ---
+    case 'coletar': {
+      const [itemKey, qty] = args;
+      if (!itemKey) return bot.chat('[Ley] uso: !coletar <madeira|pedra|carvao|tocha> <quantidade opcional>');
+      state.currentTask = 'gathering';
+      gatherItem(bot, state, itemKey, Number(qty) || 64).finally(() => {
+        if (state.currentTask === 'gathering') state.currentTask = null;
+      });
+      break;
+    }
+
     default:
-      bot.chat(`[Ley] não conheço !${cmd}. Manda !ajuda pra ver a lista completa`);
+      bot.chat(`[Ley] não conheço "${cmdLower}". Manda !ajuda pra ver a lista completa`);
   }
 }
 
@@ -247,13 +285,14 @@ function summarizeInventory(bot) {
 function sendHelp(bot) {
   const groups = [
     'Movimento: !seguir, !vem, !ir <x> <y> <z>, !explorar, !marcar-casa, !ir-para-casa',
-    'Recursos: !minerar, !minerar-diamante, !cavar <dist>, !ponte <dist>',
-    'Construção: !casa-grande, !casa-base',
+    'Recursos: !minerar, !minerar-diamante, !cavar <dist>, !ponte <dist>, !coletar <madeira|pedra|carvao|tocha> <qtd>',
+    'Construção: !casa-grande, !casa-base (já vem com cama, bancada, fornalha, baú e tochas)',
     'Comida: !plantar, !colher, !cacar, !pescar',
     'Crafting: !craftar <item> <qtd>, !fundir <item> <qtd>',
     'Itens: !guardar, !pegar, !equipar <item>, !dropar <item> <qtd>, !dar <item> <qtd>',
     'Combate: !ataca, !guarda, !defender',
     'Outros: !dormir, !status, !parar',
+    'Pode falar sem "!" também, tipo "ley faz uma casa" ou "traz uns 2 stacks de madeira" — entendo mesmo com erro de digitação',
   ];
   for (const line of groups) bot.chat(`[Ley] ${line}`);
 }

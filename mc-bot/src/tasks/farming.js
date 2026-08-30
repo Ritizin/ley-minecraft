@@ -1,4 +1,5 @@
 const { goals } = require('mineflayer-pathfinder');
+const { pickupNearby } = require('./storage');
 
 const CROPS = {
   wheat: { seed: 'wheat_seeds', matureAge: 7 },
@@ -69,23 +70,68 @@ async function harvest(bot, state) {
   bot.chat(collected > 0 ? `[Ley] colhi ${collected} planta(s)` : '[Ley] não achei plantação madura por perto');
 }
 
-// Caça mob de comida (vaca/porco/galinha) só se a comida no inventário estiver baixa
-async function hunt(bot, state) {
-  const foodCount = bot.inventory.items().filter((i) => i.name.includes('beef') || i.name.includes('porkchop') || i.name.includes('chicken') || i.name.includes('mutton') || i.name.includes('bread') || i.name.includes('carrot') || i.name.includes('potato')).reduce((a, i) => a + i.count, 0);
+// Caça mob(s) de comida (vaca/porco/galinha/carneiro/coelho) até ter comida
+// suficiente no inventário — nunca para no primeiro bicho: se ainda faltar
+// comida, vai atrás do próximo automaticamente.
+async function hunt(bot, state, targetFoodCount = 16) {
+  const FOOD_ITEM_HINTS = ['beef', 'porkchop', 'chicken', 'mutton', 'rabbit'];
+  const countFood = () =>
+    bot.inventory.items()
+      .filter((i) => FOOD_ITEM_HINTS.some((f) => i.name.includes(f)))
+      .reduce((a, i) => a + i.count, 0);
 
-  const target = bot.nearestEntity((e) => e.type === 'mob' && TAMEABLE_FOOD_MOBS.includes(e.name) && e.position.distanceTo(bot.entity.position) < 24);
-  if (!target) {
-    bot.chat('[Ley] não vejo bicho de caça por perto');
+  if (countFood() >= targetFoodCount) {
+    bot.chat(`[Ley] já tenho ${countFood()} de comida guardada, não preciso caçar agora`);
     return;
   }
 
-  bot.chat(`[Ley] indo caçar ${target.name} (tenho ${foodCount} comida no inventário)`);
-  try {
-    await bot.pathfinder.goto(new goals.GoalNear(target.position.x, target.position.y, target.position.z, 1));
-    await bot.pvp.attack(target);
-  } catch (_) {
-    bot.chat('[Ley] o bicho fugiu ou não consegui chegar nele');
+  bot.chat(`[Ley] vou caçar até ter uns ${targetFoodCount} de comida (tenho ${countFood()} agora)`);
+
+  let attempts = 0;
+  while (countFood() < targetFoodCount && attempts < 15) {
+    if (state.paused) return;
+    attempts++;
+
+    const target = bot.nearestEntity(
+      (e) => e.type === 'mob' && TAMEABLE_FOOD_MOBS.includes(e.name) && e.position.distanceTo(bot.entity.position) < 32
+    );
+    if (!target) {
+      bot.chat('[Ley] não acho mais bicho de caça por perto');
+      break;
+    }
+
+    try {
+      await bot.pathfinder.goto(new goals.GoalNear(target.position.x, target.position.y, target.position.z, 2));
+      await huntOne(bot, target);
+      await pickupNearby(bot, state, 6).catch(() => {});
+    } catch (_) {
+      // bicho fugiu, morreu de outro jeito, ou ficou inacessível — tenta o próximo
+    }
   }
+
+  bot.chat(`[Ley] terminei de caçar por aqui, tenho ${countFood()} de comida agora`);
+}
+
+// Ataca um alvo específico e só resolve quando o combate contra ELE terminar
+// (morreu, fugiu, ou o bot desistiu) — sem isso o loop de cima avançaria pro
+// próximo bicho antes de terminar o atual.
+function huntOne(bot, target) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      try { bot.pvp.removeListener('stoppedAttacking', onStop); } catch (_) {}
+      resolve();
+    };
+    const onStop = () => finish();
+    try {
+      bot.pvp.once('stoppedAttacking', onStop);
+    } catch (_) {}
+    bot.pvp.attack(target);
+    // segurança: se o evento não disparar por algum motivo, não trava pra sempre
+    setTimeout(finish, 10000);
+  });
 }
 
 module.exports = { plant, harvest, hunt, CROPS, SAPLINGS };

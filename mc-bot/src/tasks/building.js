@@ -2,6 +2,7 @@ const Vec3 = require('vec3');
 const { missingMaterials, PALETTE } = require('../utils/materials');
 const { gatherItem } = require('./gathering');
 const { placeTorchIfDark } = require('./survival');
+const { furnishHouse } = require('./furnish');
 
 async function buildHouse(bot, state, blueprint) {
   bot.chat(`[Ley] beleza, vou construir a ${blueprint.name}. Deixa eu checar os materiais...`);
@@ -29,13 +30,20 @@ async function buildHouse(bot, state, blueprint) {
     y++;
   }
 
-  // tochas de iluminação/decoração nos pontos marcados no blueprint
+  // tochas de iluminação/decoração externas, nos pontos marcados no blueprint
   for (const [tx, tz] of blueprint.torches || []) {
     if (state.paused) return;
     await placeTorchAt(bot, base.offset(tx, 1, tz));
   }
 
-  bot.chat(`[Ley] pronto! terminei a ${blueprint.name} 🏠`);
+  bot.chat(`[Ley] estrutura da ${blueprint.name} pronta 🏠`);
+
+  // mobília: cama, bancada, fornalha, baú e luz interna — sem isso a casa
+  // fica só um casco vazio
+  if (!state.paused) {
+    await furnishHouse(bot, state, base, blueprint);
+  }
+
   state.currentTask = null;
 }
 

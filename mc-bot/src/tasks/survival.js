@@ -67,21 +67,37 @@ function setupSurvival(bot, state) {
   }
 
   // --- Combate automático contra mobs hostis próximos ---
+  // Prioriza ameaças mais perigosas (creeper explode, esqueleto acerta à
+  // distância) em vez de simplesmente atacar o mob mais próximo, e trata o
+  // creeper de um jeito diferente: nunca fica encostado nele.
+  const DANGER_PRIORITY = { creeper: 3, skeleton: 2, stray: 2, witch: 1 };
   let lastWarn = 0;
+  let lastEquipCheck = 0;
+
   bot.on('physicTick', () => {
     if (state.paused) return;
-    if (bot.pvp.target) return; // já lutando
+
+    equipShieldIfIdle(bot, lastEquipCheck) && (lastEquipCheck = Date.now());
 
     const health = bot.health ?? 20;
-    const nearestHostile = bot.nearestEntity(
-      (e) => e.type === 'mob' && HOSTILE_MOBS.has(e.name) && e.position.distanceTo(bot.entity.position) < 8
+    const hostiles = Object.values(bot.entities).filter(
+      (e) => e.type === 'mob' && HOSTILE_MOBS.has(e.name) && e.position.distanceTo(bot.entity.position) < 10
     );
+    if (!hostiles.length) return;
 
-    if (!nearestHostile) return;
+    // ordena por perigo (creeper/esqueleto primeiro) e depois por distância
+    hostiles.sort((a, b) => {
+      const pa = DANGER_PRIORITY[a.name] || 0;
+      const pb = DANGER_PRIORITY[b.name] || 0;
+      if (pa !== pb) return pb - pa;
+      return a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position);
+    });
+    const threat = hostiles[0];
+    const dist = threat.position.distanceTo(bot.entity.position);
 
     if (health <= 8) {
-      // saúde baixa: prioriza fugir em vez de lutar
-      fleeFrom(bot, nearestHostile);
+      // saúde baixa: prioriza fugir em vez de lutar, mesmo de creeper/esqueleto
+      fleeFrom(bot, threat);
       if (Date.now() - lastWarn > 5000) {
         bot.chat('[Ley] tô com pouca vida, fugindo ao invés de lutar');
         lastWarn = Date.now();
@@ -89,10 +105,25 @@ function setupSurvival(bot, state) {
       return;
     }
 
-    // saúde ok: revida e avisa
-    bot.pvp.attack(nearestHostile);
+    if (threat.name === 'creeper' && dist < 3.2) {
+      // creeper grudado é explosão na cara — recua um passo em vez de golpear
+      // de perto, e só volta a bater quando ele reabrir distância segura
+      fleeFrom(bot, threat, 4);
+      if (Date.now() - lastWarn > 4000) {
+        bot.chat('[Ley] creeper perto demais, recuando pra não tomar explosão');
+        lastWarn = Date.now();
+      }
+      return;
+    }
+
+    if (bot.pvp.target === threat) return; // já engajando esse mesmo alvo
+
+    bot.pvp.attack(threat);
     if (Date.now() - lastWarn > 5000) {
-      bot.chat(`[Ley] opa, ${nearestHostile.name} vindo pra cima, vou revidar`);
+      const aviso = threat.name === 'creeper' ? 'creeper por perto, cuidado, vou bater e recuar'
+        : threat.name === 'skeleton' || threat.name === 'stray' ? `${threat.name} atirando, indo pra cima pra fechar distância`
+        : `opa, ${threat.name} vindo pra cima, vou revidar`;
+      bot.chat(`[Ley] ${aviso}`);
       lastWarn = Date.now();
     }
   });
@@ -139,8 +170,8 @@ function setupSurvival(bot, state) {
   });
 }
 
-function fleeFrom(bot, threat) {
-  const away = bot.entity.position.minus(threat.position).normalize().scaled(6);
+function fleeFrom(bot, threat, distance = 6) {
+  const away = bot.entity.position.minus(threat.position).normalize().scaled(distance);
   const target = bot.entity.position.plus(away);
   try {
     bot.pathfinder.setGoal(
@@ -149,6 +180,21 @@ function fleeFrom(bot, threat) {
   } catch (_) {
     // se não tiver pathfinding ativo nesse momento, ignora silenciosamente
   }
+}
+
+// Se tiver escudo no inventário e não estiver com nada mais urgente na mão
+// (lutando já usa a espada), equipa no offhand — proteção passiva contra
+// flechas de esqueleto e explosão de creeper. Roda no máximo 1x/2s.
+function equipShieldIfIdle(bot, lastCheck) {
+  if (Date.now() - lastCheck < 2000) return false;
+  try {
+    const shield = bot.inventory.items().find((i) => i.name === 'shield');
+    const offhandEmpty = !bot.inventory.slots[45]; // slot 45 = offhand
+    if (shield && offhandEmpty) {
+      bot.equip(shield, 'off-hand').catch(() => {});
+    }
+  } catch (_) {}
+  return true;
 }
 
 // Coloca uma tocha no chão perto do bot se estiver escuro (evita spawn de mob

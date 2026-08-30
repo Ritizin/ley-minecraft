@@ -4,6 +4,16 @@ const STONE_BLOCKS = ['stone', 'cobblestone', 'deepslate'];
 async function gatherItem(bot, state, itemName, quantity) {
   const { goals } = require('mineflayer-pathfinder');
 
+  if (itemName === 'wood_logs') {
+    // pedido de madeira "crua" (log), sem virar tábua — corta árvore(s)
+    // inteira(s) até bater a quantidade, nunca para no primeiro bloco
+    bot.chat(`[Ley] beleza, vou cortar madeira até ter ${quantity} tora(s)`);
+    await gatherLogsAtLeast(bot, quantity);
+    const have = bot.inventory.items().filter((i) => LOG_BLOCKS.includes(i.name)).reduce((a, i) => a + i.count, 0);
+    bot.chat(`[Ley] consegui ${have} de madeira`);
+    return;
+  }
+
   if (itemName === 'oak_planks' || itemName.endsWith('_planks')) {
     // planks vem de madeira crua + craft. Primeiro garante logs, depois crafta.
     await gatherLogsAtLeast(bot, quantityToLogs(quantity));
@@ -12,7 +22,18 @@ async function gatherItem(bot, state, itemName, quantity) {
   }
 
   if (itemName === 'cobblestone' || itemName === 'stone') {
+    bot.chat(`[Ley] indo minerar ${quantity} de pedra`);
     await gatherBlocks(bot, STONE_BLOCKS, quantity);
+    const have = bot.inventory.items().filter((i) => STONE_BLOCKS.includes(i.name)).reduce((a, i) => a + i.count, 0);
+    bot.chat(`[Ley] consegui ${have} de pedra`);
+    return;
+  }
+
+  if (itemName === 'coal') {
+    const have = () => bot.inventory.items().filter((i) => i.name === 'coal').reduce((a, i) => a + i.count, 0);
+    if (have() >= quantity) return;
+    bot.chat(`[Ley] indo minerar carvão`);
+    await gatherBlocks(bot, ['coal_ore', 'deepslate_coal_ore'], quantity, have);
     return;
   }
 
