@@ -1,4 +1,20 @@
-const autoeat = require('mineflayer-auto-eat');
+const autoeatModule = require('mineflayer-auto-eat');
+// A forma exportada por 'mineflayer-auto-eat' mudou entre versões: em builds
+// antigos o módulo em si já é a função de plugin, em outros vem dentro de
+// `.plugin`, e na reescrita mais recente (ESM) vem como `.loader`. Resolvemos
+// aqui pra não depender de qual dessas versões acabou sendo instalada.
+const autoeat =
+  typeof autoeatModule === 'function'
+    ? autoeatModule
+    : autoeatModule.plugin || autoeatModule.loader || autoeatModule.default;
+
+if (typeof autoeat !== 'function') {
+  throw new Error(
+    "[Ley] não consegui achar a função de plugin dentro de 'mineflayer-auto-eat'. " +
+    'Rode `npm ls mineflayer-auto-eat` pra ver a versão instalada.'
+  );
+}
+
 const { plugin: pvp } = require('mineflayer-pvp');
 const Vec3 = require('vec3');
 
@@ -10,15 +26,17 @@ const HOSTILE_MOBS = new Set([
 ]);
 
 function setupSurvival(bot, state) {
-  bot.loadPlugin(autoeat.plugin);
+  bot.loadPlugin(autoeat);
   bot.loadPlugin(pvp);
 
   // --- Auto-comer quando a fome/saúde cai ---
-  bot.autoEat.setOpts({
+  // (setupSurvival já é chamado de dentro do 'spawn' no index.js, então o bot já
+  // spawnou e bot.autoEat já existe aqui — não precisa esperar outro evento)
+  bot.autoEat.options = {
     priority: 'foodPoints',
     startAt: 16, // começa a comer antes de ficar crítico
     bannedFood: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish'],
-  });
+  };
   bot.autoEat.enable();
 
   bot.on('autoeat_started', () => {
