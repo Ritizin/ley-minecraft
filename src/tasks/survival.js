@@ -10,15 +10,19 @@ const HOSTILE_MOBS = new Set([
 ]);
 
 function setupSurvival(bot, state) {
-  bot.loadPlugin(autoeat.plugin);
+  // Na versão 3.x (a única que ainda funciona com require/CommonJS), o próprio
+  // módulo já É a função de plugin — não tem propriedade .plugin igual outras libs.
+  bot.loadPlugin(autoeat);
   bot.loadPlugin(pvp);
 
   // --- Auto-comer quando a fome/saúde cai ---
-  bot.autoEat.setOpts({
+  // (setupSurvival já é chamado de dentro do 'spawn' no index.js, então o bot já
+  // spawnou e bot.autoEat já existe aqui — não precisa esperar outro evento)
+  bot.autoEat.options = {
     priority: 'foodPoints',
     startAt: 16, // começa a comer antes de ficar crítico
     bannedFood: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish'],
-  });
+  };
   bot.autoEat.enable();
 
   bot.on('autoeat_started', () => {
